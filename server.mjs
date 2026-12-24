@@ -219,7 +219,8 @@ const server = http.createServer(async (req,res)=>{
     requireThat(['GET','POST'].includes(req.method),405,'Method not allowed.');
     if(req.method==='POST') {
       const origin=req.headers.origin;
-      requireThat(!origin || origin==='http://'+req.headers.host,403,'Request origin not allowed.');
+      const allowedOrigins = ['http://'+req.headers.host, 'https://'+req.headers.host, ...(process.env.KERLIP_ALLOWED_ORIGINS || '').split(',').map(v=>v.trim()).filter(Boolean)];
+      requireThat(!origin || allowedOrigins.includes(origin),403,'Request origin not allowed.');
     }
     if(path.startsWith('/api/')) return await route(req,res,path);
     const file=files.has(path)?path.slice(1):'index.html';
