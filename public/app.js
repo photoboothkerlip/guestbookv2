@@ -193,7 +193,17 @@ async function crewEvent(id){
       });
       const details=append(element('div'),element('strong',entry.name+(entry.hidden?' · Hidden':'')),element('p',entry.message,'muted'));
       if(entry.photo) details.append(image(photoUrl('crew',id,entry.photo),'Attached photo','art'));
-      rows.append(append(element('div','','row'),details,toggle));
+      const actions=append(element('div'),toggle);
+      if(entry.photo){
+        const remove=button('Delete Photo',async()=>{
+          if(!confirm('Remove this photo? The guest name and message will be kept.'))return;
+          remove.disabled=true;
+          try{await api('/crew/'+id+'/delete-photo',{entry:entry.id,photo:entry.photo});await refresh();}
+          catch(error){showError(error);remove.disabled=false;}
+        });
+        actions.append(remove);
+      }
+      rows.append(append(element('div','','row'),details,actions));
     }
   };
   left.append(themeEditor(id,event));

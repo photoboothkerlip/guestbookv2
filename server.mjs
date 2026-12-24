@@ -199,6 +199,19 @@ export async function route(req,res,path) {
     } catch(error) { db.exec('ROLLBACK');throw error; }
     return send({count:images.length});
   }
+  if(role==='crew' && action==='delete-photo' && post) {
+    const data=await body(req);
+    requireThat(Number.isSafeInteger(data.entry) && typeof data.photo==='string',400,'Invalid entry.');
+    db.exec('BEGIN');
+    try {
+      const entry=get('SELECT photo FROM entries WHERE event=? AND id=?',event.id,data.entry);
+      requireThat(entry && entry.photo===data.photo,409,'Photo changed or entry not found. Refresh entries.');
+      run('UPDATE entries SET photo=NULL WHERE event=? AND id=?',event.id,data.entry);
+      run('DELETE FROM photos WHERE id=? AND event=? AND booth=0 AND NOT EXISTS (SELECT 1 FROM entries WHERE photo=?) AND NOT EXISTS (SELECT 1 FROM events WHERE cover=?)',data.photo,event.id,data.photo,data.photo);
+      db.exec('COMMIT');
+    } catch(error) { db.exec('ROLLBACK');throw error; }
+    return send({ok:true});
+  }
   if(role==='crew' && action==='visibility' && post) {
     const data=await body(req);
     requireThat(Number.isSafeInteger(data.entry) && typeof data.hidden==='boolean',400,'Invalid entry.');
