@@ -239,7 +239,7 @@ async function album(id){
     catch(error){showError(error);}
   },'primary');
   let exporting=false;
-  const video=button('Download highlight video',async()=>{
+  const video=button('Download guestbook video',async()=>{
     exporting=true;video.disabled=true;notice.className='';
     try{await exportHighlight(await api(root),id);}
     catch(error){showError(error);}
@@ -382,70 +382,93 @@ function openSlideshow(event,id,trigger){
 
 async function exportHighlight(event,id){
   const canvas=element('canvas');
-  canvas.width=720;canvas.height=1280;
+  const width=1754,height=1240;
+  canvas.width=width;canvas.height=height;
   if(!canvas.captureStream || typeof MediaRecorder==='undefined')throw new Error('Video export is unavailable in this browser. Try Edge or Chrome.');
   const mimeType=['video/mp4','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
   if(!mimeType)throw new Error('This browser has no supported video format.');
   if(!event.entries.length)throw new Error('Add a visible guest entry before exporting a highlight.');
-  notice.textContent='Preparing a highlight of up to six recent entries…';
-  const scenes=await Promise.all([
-    {title:event.name,caption:dateLabel(event.date),photo:event.cover,duration:2600},
-    ...event.entries.slice(0,6).map(entry=>({title:entry.name,caption:entry.message,photo:entry.photo,duration:Math.max(4500,entry.message.length*42)})),
-    {title:'Kerlip Photobooth',caption:'Digital Guest Book',duration:2200}
-  ].map(async scene=>({...scene,image:scene.photo?await loadImage(photoUrl('album',id,scene.photo)):null})));
-  const context=canvas.getContext('2d');
+  notice.textContent='Preparing guestbook pages…';
+  const [artwork,foreground]=await loadThemeArtwork(event.theme);
+  const context=canvas.getContext('2d',{alpha:false});
+  const transition=1100;
+  const pages=event.entries;
+  let missing=0;
+  async function prepare(entry){
+    const photo=entry.photo?await loadImage(photoUrl('album',id,entry.photo)).catch(()=>{missing++;return null}):null;
+    const source=pdfCanvas(event);
+    drawPdfPage(source,event,entry,photo,artwork,foreground);
+    const page=element('canvas');page.width=width;page.height=height;
+    const ctx=page.getContext('2d');
+    ctx.imageSmoothingQuality='high';
+    ctx.fillStyle='white';ctx.fillRect(0,0,width,height);
+    ctx.drawImage(source,0,0,width,height);
+    source.width=0;
+    return page;
+  }
+  let current=await prepare(pages[0]);
   const stream=canvas.captureStream(24);
   let recorder;
   try{
-    recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:2400000});
+    recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:8000000});
     const chunks=[];
     const recording=new Promise((resolve,reject)=>{
       recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
       recorder.onstop=()=>resolve(new Blob(chunks,{type:recorder.mimeType||mimeType}));
       recorder.onerror=()=>reject(new Error('Video recording failed. Try another browser.'));
     });
-    const total=scenes.reduce((sum,scene)=>sum+scene.duration,0);
-    let frame;
-    const render=new Promise((resolve,reject)=>{
-      const start=performance.now();
-      function draw(now){
-        try{
-          if(document.hidden)throw new Error('Keep the album tab open and visible while exporting.');
-          const elapsed=now-start;
-          let offset=elapsed;
-          const scene=scenes.find(scene=>{
-            if(offset<scene.duration)return true;
-            offset-=scene.duration;return false;
-          });
-          if(!scene){recorder.stop();resolve();return;}
-          context.fillStyle='#241810';context.fillRect(0,0,720,1280);
-          context.globalAlpha=Math.max(0,Math.min(1,offset/420,(scene.duration-offset)/420));
-          context.fillStyle='#e0b981';context.font='25px Georgia';
-          context.fillText('KERLIP DIGITAL GUEST BOOK',48,82);
-          if(scene.image)coverImage(context,scene.image,48,145,624,535);
-          context.fillStyle='#fff7e9';context.font='38px Georgia';
-          const y=writeLines(context,scene.title,48,scene.image?760:450,624,46);
-          const longCaption=scene.caption.length>180;
-          context.font=longCaption?'25px Georgia':'30px Georgia';
-          writeLines(context,scene.caption,48,y+18,624,longCaption?31:38);
-          context.globalAlpha=1;
-          notice.textContent='Recording highlight… '+Math.min(99,Math.floor(elapsed/total*100))+'%';
-          frame=requestAnimationFrame(draw);
-        }catch(error){reject(error);}
+    let frame,cancelled=false;
+    function animate(duration,paint){
+      return new Promise((resolve,reject)=>{
+        const start=performance.now();
+        let last=-Infinity;
+        function tick(now){
+          try{
+            if(cancelled)return;
+            if(document.hidden)throw new Error('Keep the album tab visible while exporting.');
+            const t=Math.max(0,Math.min(1,(now-start)/duration));
+            if(t===1||now-last>=1000/30){paint(t);last=now;}
+            if(t===1)resolve();else frame=requestAnimationFrame(tick);
+          }catch(error){reject(error);}
+        }
+        tick(start);
+      });
+    }
+    async function render(){
+      recorder.start(1000);
+      for(let i=0;i<pages.length;i++){
+        notice.textContent='Recording page '+(i+1)+' of '+pages.length+' — keep this tab visible.';
+        const hold=Math.max(4500,(pages[i].message||'').length*42);
+        // Decode only the following page while the current one remains fully visible.
+        const [,next]=await Promise.all([
+          animate(hold,()=>context.drawImage(current,0,0)),
+          i+1<pages.length?prepare(pages[i+1]):null
+        ]);
+        if(!next||cancelled)break;
+        await animate(transition,t=>{
+          const x=Math.round(width*(1-t*t*(3-2*t)));
+          context.drawImage(current,0,0);
+          if(x===width)return;
+          const shade=context.createLinearGradient(x-95,0,x,0);
+          shade.addColorStop(0,'rgba(0,0,0,0)');
+          shade.addColorStop(1,'rgba(0,0,0,.32)');
+          context.fillStyle=shade;context.fillRect(x-95,0,95,height);
+          context.drawImage(next,x,0);
+        });
+        current=next;
       }
-      recorder.start();
-      frame=requestAnimationFrame(draw);
-    });
+      if(!cancelled)recorder.stop();
+    }
     let blob;
-    try{[blob]=await Promise.all([recording,render]);}
-    finally{cancelAnimationFrame(frame);}
+    try{[blob]=await Promise.all([recording,render()]);}
+    finally{cancelled=true;cancelAnimationFrame(frame);}
     if(!blob.size)throw new Error('The browser produced an empty video. Try again.');
     const url=URL.createObjectURL(blob),anchor=element('a');
     const extension=blob.type.startsWith('video/mp4')?'mp4':'webm';
-    anchor.href=url;anchor.download=(event.name.replace(/[^\p{L}\p{N}]+/gu,'-')||'Kerlip')+'-Highlight.'+extension;
+    anchor.href=url;anchor.download=(event.name.replace(/[^\p{L}\p{N}]+/gu,'-')||'Kerlip')+ '-Guestbook.'+extension;
     document.body.append(anchor);anchor.click();anchor.remove();
     setTimeout(()=>URL.revokeObjectURL(url),10000);
-    notice.textContent='Highlight downloaded as '+extension.toUpperCase()+'.';
+    notice.textContent='Guestbook downloaded as '+extension.toUpperCase()+'.'+(missing?' Missing photos: '+missing+'.':'');
   }finally{
     if(recorder?.state==='recording')recorder.stop();
     for(const track of stream.getTracks())track.stop();
