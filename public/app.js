@@ -299,11 +299,17 @@ async function album(id){
     }
   },4000);
 }
+// A cover is a separate page and never modifies the saved guest list.
+const coverPage=Symbol('event cover');
+function albumPages(event){
+  if(event.cover)return [{[coverPage]:true,photo:event.cover,name:event.name,message:'Event cover'},...event.entries];
+  return event.entries.length?event.entries:[null];
+}
 function openSlideshow(event,id,trigger){
   const dialog=element('dialog','','album-show');
   dialog.setAttribute('aria-label','Guest book slideshow');
   const stage=element('div','','show-stage');
-  const slides=event.entries.length?event.entries:[null];
+  const slides=albumPages(event);
   let index=0,timer,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,startX;
   const toggle=button('Pause',()=>{
     if(index===slides.length-1 && !playing)index=0;
@@ -387,12 +393,12 @@ async function exportHighlight(event,id){
   if(!canvas.captureStream || typeof MediaRecorder==='undefined')throw new Error('Video export is unavailable in this browser. Try Edge or Chrome.');
   const mimeType=['video/mp4','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
   if(!mimeType)throw new Error('This browser has no supported video format.');
-  if(!event.entries.length)throw new Error('Add a visible guest entry before exporting a highlight.');
+  if(!event.cover&&!event.entries.length)throw new Error('Add an event cover or a visible guest entry before exporting a video.');
   notice.textContent='Preparing guestbook pages…';
   const [artwork,foreground]=await loadThemeArtwork(event.theme);
   const context=canvas.getContext('2d',{alpha:false});
   const transition=1100;
-  const pages=event.entries;
+  const pages=albumPages(event);
   let missing=0;
   async function prepare(entry){
     const photo=entry.photo?await loadImage(photoUrl('album',id,entry.photo)).catch(()=>{missing++;return null}):null;
@@ -871,6 +877,22 @@ function pdfCanvas(event){
   return canvas;
 }
 function drawPdfPage(canvas,event,entry,photo,artwork,foreground){
+  if(entry?.[coverPage]){
+    const pen=canvas.getContext('2d'),{width,height}=canvas;
+    pen.save();
+    pen.fillStyle='#fffaf0';pen.fillRect(0,0,width,height);
+    if(photo){
+      const scale=Math.min(width/photo.naturalWidth,height/photo.naturalHeight);
+      const w=photo.naturalWidth*scale,h=photo.naturalHeight*scale;
+      pen.imageSmoothingQuality='high';
+      pen.drawImage(photo,(width-w)/2,(height-h)/2,w,h);
+    }else{
+      pen.textAlign='center';pen.fillStyle='#473b2b';pen.font='italic '+width/18+'px Georgia';
+      pen.fillText(event.name,width/2,height/2,width*.88);
+    }
+    pen.restore();
+    return;
+  }
   const ctx=canvas.getContext('2d');
   ctx.clearRect(0,0,canvas.width,canvas.height);
   const photoArea={x:81,y:243,width:646,height:536};
@@ -934,13 +956,13 @@ async function downloadPdf(event,id){
   const canvas=pdfCanvas(event),pages=[];
   const [artwork,foreground]=await loadThemeArtwork(event.theme);
   const missingPhotos=[];
-  const entries=event.entries.length?event.entries:[null];
+  const entries=albumPages(event);
 
   for(const entry of entries){
     let photo=null;
     if(entry?.photo){
       try{photo=await loadImage(photoUrl('album',id,entry.photo));}
-      catch{missingPhotos.push(entry.name);}
+      catch{missingPhotos.push(entry[coverPage]?'Event cover':entry.name);}
     }
     drawPdfPage(canvas,event,entry,photo,artwork,foreground);
     const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.94));
