@@ -165,7 +165,14 @@ export async function route(req,res,path) {
     requireThat(['Georgia','Arial','Times New Roman'].includes(theme.font),400,'Choose a supported font.');
     requireThat(/^#[0-9a-f]{6}$/i.test(theme.textColor) && /^#[0-9a-f]{6}$/i.test(theme.frameColor),400,'Choose valid colours.');
     const clean={artwork,layout:['backstage','scrapbook','wedding'].includes(theme.layout)?theme.layout:'custom',layer:theme.layer,font:theme.font,textColor:theme.textColor,frameColor:theme.frameColor};
-    if(clean.layout==='wedding')clean.title=event.name;
+    if(clean.layout==='wedding'){
+      clean.title=event.name;
+      for(const key of ['tapeColor','ribbonColor']){
+        if(theme[key]===undefined)continue;
+        requireThat(typeof theme[key]==='string' && /^#[0-9a-f]{6}$/i.test(theme[key]),400,'Choose valid decoration colours.');
+        clean[key]=theme[key];
+      }
+    }
     for(const key of ['photo','message','name']){
       const box=theme[key];
       requireThat(box && ['x','y','width','height'].every(k=>typeof box[k]==='number' && Number.isFinite(box[k])),400,'Set valid positions.');
