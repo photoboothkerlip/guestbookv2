@@ -151,7 +151,8 @@ export async function route(req,res,path) {
     }
     const theme=data.theme;
     requireThat(theme && typeof theme==='object',400,'Choose a theme.');
-    const artwork=theme.artwork;
+    const artwork=theme.layout==='wedding'?(theme.artwork||null):theme.artwork;
+    if(theme.layout!=='wedding'||artwork!==null){
     requireThat(typeof artwork==='string' && artwork.length<=11_200_000,400,'Theme artwork must be under 8 MB.');
     const match=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(artwork);
     requireThat(match,400,'Upload a PNG or JPG theme.');
@@ -159,10 +160,12 @@ export async function route(req,res,path) {
     const png=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
     const jpeg=bytes[0]===255 && bytes[1]===216 && bytes.at(-2)===255 && bytes.at(-1)===217;
     requireThat(bytes.length<=8_388_608 && (match[1]==='png'?png:jpeg),400,'Invalid theme image.');
+    }
     requireThat(['background','overlay'].includes(theme.layer),400,'Choose a theme layer.');
     requireThat(['Georgia','Arial','Times New Roman'].includes(theme.font),400,'Choose a supported font.');
     requireThat(/^#[0-9a-f]{6}$/i.test(theme.textColor) && /^#[0-9a-f]{6}$/i.test(theme.frameColor),400,'Choose valid colours.');
-    const clean={artwork,layout:['backstage','scrapbook'].includes(theme.layout)?theme.layout:'custom',layer:theme.layer,font:theme.font,textColor:theme.textColor,frameColor:theme.frameColor};
+    const clean={artwork,layout:['backstage','scrapbook','wedding'].includes(theme.layout)?theme.layout:'custom',layer:theme.layer,font:theme.font,textColor:theme.textColor,frameColor:theme.frameColor};
+    if(clean.layout==='wedding')clean.title=event.name;
     for(const key of ['photo','message','name']){
       const box=theme[key];
       requireThat(box && ['x','y','width','height'].every(k=>typeof box[k]==='number' && Number.isFinite(box[k])),400,'Set valid positions.');
