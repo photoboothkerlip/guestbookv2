@@ -168,3 +168,10 @@
 @media(max-width: 500px) { .theme-controls fieldset { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 
 .themed-memory{display:block;width:100%;height:auto;border-radius:4px}.album-memory:has(.themed-memory){padding:8px;grid-column:1/-1}.album-memory:has(.themed-memory) button{margin-top:8px}
+
+.album-show[open]{position:fixed;inset:0;margin:0;width:100%;height:100dvh;max-width:none;max-height:none;padding:0;border:0;border-radius:0;overflow:hidden;background:#110f0e}
+.album-show .show-stage{width:100%;height:100%;max-height:none;display:grid;place-items:center;grid-template:100% / 100%;overflow:hidden}
+.show-stage canvas{display:block;width:100%;height:100%;object-fit:contain;min-width:0;min-height:0}
+.album-show .show-controls{position:absolute;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:98%;background:#171412df;border-radius:15px;padding:6px;transition:opacity .2s}
+.show-controls.quiet:not(:hover):not(:has(:focus-visible)){opacity:0;pointer-events:none}
+@media(max-width:540px){.album-show .show-controls button{font-size:12px;padding:7px 5px}}

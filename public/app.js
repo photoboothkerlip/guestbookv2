@@ -303,7 +303,7 @@ function openSlideshow(event,id,trigger){
   const dialog=element('dialog','','album-show');
   dialog.setAttribute('aria-label','Guest book slideshow');
   const stage=element('div','','show-stage');
-  const slides=[null,...event.entries];
+  const slides=event.entries.length?event.entries:[null];
   let index=0,timer,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,startX;
   const toggle=button('Pause',()=>{
     if(index===slides.length-1 && !playing)index=0;
@@ -315,21 +315,31 @@ function openSlideshow(event,id,trigger){
     index=Math.max(0,Math.min(index+delta,slides.length-1));
     render();
   }
-  function render(){
+  let revision=0,assets;
+  async function render(){
     clearTimeout(timer);
-    const entry=slides[index];
-    const card=element('article','','show-frame');
-    const photo=entry?entry.photo:event.cover;
-    if(photo)card.append(image(photoUrl('album',id,photo),''));
-    const caption=element('div','','show-caption');
-    if(entry)caption.append(element('p',entry.message),element('strong',entry.name));
-    else caption.append(element('h2',event.name),element('p',dateLabel(event.date)));
-    card.append(caption);stage.replaceChildren(card);stage.scrollTop=0;
+    const version=++revision,entry=slides[index];
     previous.disabled=index===0;next.disabled=index===slides.length-1;
+    if(document.activeElement===document.body)dialog.focus();
     if(next.disabled)playing=false;
     toggle.disabled=slides.length===1;
     toggle.textContent=playing?'Pause':next.disabled?'Replay':'Play';
-    if(playing)timer=setTimeout(()=>move(1),entry?Math.max(4800,entry.message.length*48):2800);
+    try{
+      assets ||= loadThemeArtwork(event.theme).catch(error=>{assets=null;throw error;});
+      const [artwork,foreground]=await assets;
+      if(version!==revision)return;
+      const photo=entry?.photo?await loadImage(photoUrl('album',id,entry.photo)).catch(()=>null):null;
+      if(version!==revision)return;
+      const page=pdfCanvas(event);
+      page.setAttribute('aria-label',entry?entry.name+': '+entry.message:event.name);
+      drawPdfPage(page,event,entry,photo,artwork,foreground);
+      stage.replaceChildren(page);
+      if(playing)timer=setTimeout(()=>move(1),Math.max(4800,(entry?.message||'').length*48));
+    }catch{
+      if(version!==revision)return;
+      playing=false;toggle.textContent='Retry';toggle.disabled=false;
+      stage.replaceChildren(element('p','Unable to display this page. Please retry.'));
+    }
   }
   stage.addEventListener('touchstart',e=>{startX=e.changedTouches[0].clientX;},{passive:true});
   stage.addEventListener('touchend',e=>{
@@ -340,9 +350,34 @@ function openSlideshow(event,id,trigger){
     if(e.key==='ArrowLeft')move(-1);
     if(e.key==='ArrowRight')move(1);
   });
-  dialog.addEventListener('close',()=>{clearTimeout(timer);dialog.remove();trigger.focus();});
-  dialog.append(stage,append(element('div','','show-controls'),previous,toggle,next,button('Close',()=>dialog.close())));
-  document.body.append(dialog);dialog.showModal();render();
+  const controls=append(element('div','','show-controls'),previous,toggle,next);
+  const root=document.documentElement;
+  let ownsScreen=false,hide;
+  const full=button('Full screen',async()=>{
+    try{
+      if(document.fullscreenElement)await document.exitFullscreen();
+      else{await root.requestFullscreen();ownsScreen=true;}
+    }catch{full.hidden=true;}
+  });
+  function syncScreen(){
+    if(!document.fullscreenElement)ownsScreen=false;
+    full.textContent=document.fullscreenElement?'Exit full screen':'Full screen';
+  }
+  if(document.fullscreenEnabled){controls.append(full);syncScreen();document.addEventListener('fullscreenchange',syncScreen);}
+  controls.append(button('Close',()=>dialog.close()));
+  function reveal(){
+    clearTimeout(hide);controls.classList.remove('quiet');
+    hide=setTimeout(()=>controls.classList.add('quiet'),2300);
+  }
+  for(const type of ['pointermove','pointerdown','keydown','focusin'])dialog.addEventListener(type,reveal);
+  dialog.addEventListener('close',()=>{
+    revision++;clearTimeout(timer);clearTimeout(hide);
+    document.removeEventListener('fullscreenchange',syncScreen);
+    if(ownsScreen&&document.fullscreenElement===root)document.exitFullscreen().catch(()=>{});
+    dialog.remove();trigger.focus();
+  });
+  dialog.append(stage,controls);reveal();
+  document.body.append(dialog);dialog.showModal();dialog.focus();render();
 }
 
 async function exportHighlight(event,id){
@@ -806,76 +841,85 @@ function renderThemePage(canvas,theme,artwork,photo,entry,foreground=null){
   ctx.restore();
 }
 
-async function downloadPdf(event,id){
+function pdfCanvas(event){
   const canvas=document.createElement('canvas');
   canvas.width=event.theme?3508:1754;
   canvas.height=event.theme?2480:1240;
-  const ctx=canvas.getContext('2d'),pages=[];
+  return canvas;
+}
+function drawPdfPage(canvas,event,entry,photo,artwork,foreground){
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const photoArea={x:81,y:243,width:646,height:536};
+  if(event.theme){
+    renderThemePage(canvas,event.theme,artwork,photo,entry,foreground);
+  }else{
+  ctx.save();
+  ctx.scale(canvas.width/artwork.naturalWidth,canvas.height/artwork.naturalHeight);
+  ctx.drawImage(artwork,0,0);
+
+  let {x,y,width,height}=photoArea;
+  if(photo){
+    const fit=Math.min(width/photo.naturalWidth,height/photo.naturalHeight);
+    const photoWidth=photo.naturalWidth*fit,photoHeight=photo.naturalHeight*fit;
+    x+=(width-photoWidth)/2;
+    y+=(height-photoHeight)/2;
+    width=photoWidth;
+    height=photoHeight;
+    ctx.drawImage(photo,x,y,width,height);
+  }else{
+    ctx.font='italic 27px Georgia, serif';
+    ctx.fillStyle='#7693a5';
+    ctx.textAlign='center';
+    ctx.fillText(entry?.photo?'Photo unavailable':'Guest message',x+width/2,y+height/2+8);
+  }
+  ctx.strokeStyle='#7693a5';
+  ctx.lineWidth=2;
+  for(const inset of [3,10]){
+    ctx.strokeRect(x-inset,y-inset,width+2*inset,height+2*inset);
+  }
+
+  const center=1101,textWidth=638;
+  ctx.textAlign='center';
+  ctx.fillStyle='#382013';
+  ctx.font='43px Georgia, serif';
+  ctx.letterSpacing='5px';
+  ctx.fillText(event.name.toUpperCase(),center,226,textWidth);
+  ctx.letterSpacing='0px';
+
+  const message=entry
+    ? '“'+entry.message.trim().replace(/^["“]|["”]$/g,'')+'”'
+    : 'There are no visible entries yet.';
+  ctx.fillStyle='#382013';
+  let fontSize=56;
+  ctx.font=fontSize+'px Georgia, serif';
+  while(writeLines(ctx,message,center,572,textWidth,fontSize*1.24,false)>792 && fontSize>14){
+    fontSize-=1;
+    ctx.font=fontSize+'px Georgia, serif';
+  }
+  writeLines(ctx,message,center,572,textWidth,fontSize*1.24);
+
+  ctx.fillStyle='#382013';
+  ctx.font='49px Georgia, serif';
+  ctx.letterSpacing='4px';
+  ctx.fillText((entry?.name||'Guest memories').toUpperCase(),center,878,textWidth);
+  ctx.restore();
+
+  }
+}
+async function downloadPdf(event,id){
+  const canvas=pdfCanvas(event),pages=[];
   const [artwork,foreground]=await loadThemeArtwork(event.theme);
   const missingPhotos=[];
   const entries=event.entries.length?event.entries:[null];
-  const photoArea={x:81,y:243,width:646,height:536};
+
   for(const entry of entries){
     let photo=null;
     if(entry?.photo){
       try{photo=await loadImage(photoUrl('album',id,entry.photo));}
       catch{missingPhotos.push(entry.name);}
     }
-    if(event.theme){
-      renderThemePage(canvas,event.theme,artwork,photo,entry,foreground);
-    }else{
-    ctx.save();
-    ctx.scale(canvas.width/artwork.naturalWidth,canvas.height/artwork.naturalHeight);
-    ctx.drawImage(artwork,0,0);
-
-    let {x,y,width,height}=photoArea;
-    if(photo){
-      const fit=Math.min(width/photo.naturalWidth,height/photo.naturalHeight);
-      const photoWidth=photo.naturalWidth*fit,photoHeight=photo.naturalHeight*fit;
-      x+=(width-photoWidth)/2;
-      y+=(height-photoHeight)/2;
-      width=photoWidth;
-      height=photoHeight;
-      ctx.drawImage(photo,x,y,width,height);
-    }else{
-      ctx.font='italic 27px Georgia, serif';
-      ctx.fillStyle='#7693a5';
-      ctx.textAlign='center';
-      ctx.fillText(entry?.photo?'Photo unavailable':'Guest message',x+width/2,y+height/2+8);
-    }
-    ctx.strokeStyle='#7693a5';
-    ctx.lineWidth=2;
-    for(const inset of [3,10]){
-      ctx.strokeRect(x-inset,y-inset,width+2*inset,height+2*inset);
-    }
-
-    const center=1101,textWidth=638;
-    ctx.textAlign='center';
-    ctx.fillStyle='#382013';
-    ctx.font='43px Georgia, serif';
-    ctx.letterSpacing='5px';
-    ctx.fillText(event.name.toUpperCase(),center,226,textWidth);
-    ctx.letterSpacing='0px';
-
-    const message=entry
-      ? '“'+entry.message.trim().replace(/^["“]|["”]$/g,'')+'”'
-      : 'There are no visible entries yet.';
-    ctx.fillStyle='#382013';
-    let fontSize=56;
-    ctx.font=fontSize+'px Georgia, serif';
-    while(writeLines(ctx,message,center,572,textWidth,fontSize*1.24,false)>792 && fontSize>14){
-      fontSize-=1;
-      ctx.font=fontSize+'px Georgia, serif';
-    }
-    writeLines(ctx,message,center,572,textWidth,fontSize*1.24);
-
-    ctx.fillStyle='#382013';
-    ctx.font='49px Georgia, serif';
-    ctx.letterSpacing='4px';
-    ctx.fillText((entry?.name||'Guest memories').toUpperCase(),center,878,textWidth);
-    ctx.restore();
-
-    }
+    drawPdfPage(canvas,event,entry,photo,artwork,foreground);
     const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.94));
     if(!jpeg)throw new Error('Could not generate PDF page.');
     pages.push(new Uint8Array(await jpeg.arrayBuffer()));
