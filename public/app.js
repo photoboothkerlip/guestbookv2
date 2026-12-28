@@ -475,22 +475,25 @@ function themeEditor(id,event){
   tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Event type');tabs.append(weddingTab,companyTab);
   const layoutLabel=append(element('label','Entry layout'),layout);
   const weddingHint=element('p','Wedding scrapbook: the angled white photo frame, ribbon, torn-paper card and wishes are automatically arranged. Upload an optional background with an empty photo and message area, or use the built-in ivory and gold design.');
-  const removeWeddingArt=button('Use built-in wedding background',()=>{weddingArtwork=null;preview();});
+  const removeWeddingArt=button('Use built-in wedding background',()=>{weddingArtwork=null;solid.checked=false;preview();});
   const uploadCaption=element('span','Theme artwork (PNG / JPG, up to 8 MB)');
   const uploadLabel=append(element('label'),uploadCaption,upload);
   const scrapbookHint=element('p','Upload only your new background (3508 × 2480 px recommended). The angled photo, tape, torn-paper wish card and handwritten text stay in their original positions. No photo or text placeholders are needed.');
   const decor=element('div'), colours={};
   decor.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:12px';
   const hint=element('span');
+  const solid=element('input');solid.type='checkbox';solid.checked=wedding&&!!event.theme.solidBackground;
+  solid.onchange=()=>{cancelPick();preview()};
+  decor.append(append(element('label','Solid background '),solid));
   let picking=null;
   function cancelPick(){
     picking=null;canvas.style.cursor='';hint.textContent='';
   }
-  for(const [key,label,base] of [['tapeColor','Tape','#e5c89e'],['ribbonColor','Ribbon','#c89e59']]){
+  for(const [key,label,base] of [['tapeColor','Tape','#e5c89e'],['ribbonColor','Ribbon','#c89e59'],['backgroundColor','Background','#fffdf8']]){
     const input=element('input');input.type='color';
     input.value= wedding && event.theme[key] || base;
     colours[key]=input;
-    input.oninput=()=>{cancelPick();preview()};
+    input.oninput=()=>{if(key==='backgroundColor')solid.checked=true;cancelPick();preview()};
     decor.append(append(element('label',label+' '),input),
       button('Pick '+label.toLowerCase()+' from preview',()=>{
         if(picking===input)return cancelPick();
@@ -499,12 +502,12 @@ function themeEditor(id,event){
       }));
     if(window.EyeDropper && window.isSecureContext)decor.append(button('Sample screen for '+label.toLowerCase(),async()=>{
       cancelPick();
-      try{input.value=(await new EyeDropper().open()).sRGBHex;preview()}
+      try{input.value=(await new EyeDropper().open()).sRGBHex;input.oninput()}
       catch(e){if(e.name!=='AbortError')hint.textContent='Use the preview picker instead.'}
     }));
   }
   decor.append(button('Reset colours',()=>{
-    cancelPick();colours.tapeColor.value='#e5c89e';colours.ribbonColor.value='#c89e59';preview();
+    cancelPick();colours.tapeColor.value='#e5c89e';colours.ribbonColor.value='#c89e59';solid.checked=false;colours.backgroundColor.value='#fffdf8';preview();
   }),hint);
   function updateLayout(){
     cancelPick();decor.style.display=wedding?'flex':'none';
@@ -519,7 +522,7 @@ function themeEditor(id,event){
     upload.value='';
   }
   function selectedTheme(){
-    if(wedding)return {...structuredClone(defaultTheme),layout:'wedding',artwork:weddingArtwork,title:event.name,tapeColor:colours.tapeColor.value,ribbonColor:colours.ribbonColor.value};
+    if(wedding)return {...structuredClone(defaultTheme),layout:'wedding',artwork:weddingArtwork,title:event.name,tapeColor:colours.tapeColor.value,ribbonColor:colours.ribbonColor.value,solidBackground:solid.checked,backgroundColor:colours.backgroundColor.value};
     return layout.value==='backstage'
       ? {...structuredClone(defaultTheme),layout:'backstage',artwork:backstageArtwork}
       : layout.value==='scrapbook'
@@ -597,7 +600,7 @@ function themeEditor(id,event){
         const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Could not read artwork.'));reader.readAsDataURL(file);
       });
       await loadImage(url);
-      if(mode==='wedding')weddingArtwork=url;else if(mode==='scrapbook')scrapbookArtwork=url;else draft.artwork=url;
+      if(mode==='wedding'){weddingArtwork=url;solid.checked=false;}else if(mode==='scrapbook')scrapbookArtwork=url;else draft.artwork=url;
       await preview();
     }catch(error){status.textContent=error.message;status.className='status error';}
     finally{save.disabled=false;}
@@ -624,7 +627,7 @@ function themeEditor(id,event){
     try{
       const rgba=canvas.getContext('2d').getImageData(pixel((e.clientX-r.left)/r.width,canvas.width),pixel((e.clientY-r.top)/r.height,canvas.height),1,1).data;
       picking.value='#'+Array.from(rgba.slice(0,3),n=>n.toString(16).padStart(2,'0')).join('');
-      cancelPick();preview();
+      picking.oninput();
     }catch{cancelPick();hint.textContent='Unable to sample this image. Use the colour swatch.'}
   });
   panel.append(tabs,layoutLabel,weddingHint,scrapbookHint,uploadLabel,removeWeddingArt,controls,decor,
@@ -636,7 +639,10 @@ function themeEditor(id,event){
 // retain just the foreground pieces of the original flattened artwork.
 let scrapbookForegroundPromise;
 async function loadThemeArtwork(theme){
-  if(theme?.layout==='wedding')return [theme.artwork?await loadImage(theme.artwork):null,null];
+  if(theme?.layout==='wedding'){
+    weddingSprite ||= loadImage('/wedding-decor.webp').catch(e=>{weddingSprite=null;throw e});
+    return Promise.all([theme.artwork&&!theme.solidBackground?loadImage(theme.artwork):null,weddingSprite]);
+  }
   const artwork=await loadImage(theme?.layout==='backstage'?backstageArtwork:(theme?.artwork||pdfArtwork));
   if(theme?.layout!=='scrapbook')return [artwork,null];
   scrapbookForegroundPromise ||= loadImage(backstageArtwork).catch(error=>{scrapbookForegroundPromise=null;throw error;});
@@ -671,13 +677,50 @@ function drawBackstage(canvas,artwork,photo,entry,foreground=null){
 }
 
 // Fixed wedding scrapbook with independently rendered photo and wishes.
-function drawWedding(canvas,theme,artwork,photo,entry){
+let weddingSprite;
+const decorationCache=new Map();
+function decoration(sprite,kind,colour){
+  const key=kind+colour;
+  if(decorationCache.has(key))return decorationCache.get(key);
+  const bow=kind==='bow', y0=bow?100:810;
+  const c=document.createElement('canvas');c.width=1140;c.height=bow?550:350;
+  const g=c.getContext('2d');g.drawImage(sprite,-55,-y0);
+  const original=bow?'#c89e59':'#e5c89e';
+  if(colour && colour!==original){
+    const rgb=colour.slice(1).match(/../g).map(n=>parseInt(n,16));
+    const pixels=g.getImageData(0,0,c.width,c.height),d=pixels.data;
+    for(let i=0;i<d.length;i+=4){
+      if(!d[i+3])continue;
+      const x=i/4%c.width+55,y=Math.floor(i/4/c.width)+y0;
+      // Keep the upper ring, clasp and lower eyelet in the original metal finish.
+      if(bow && (((x-627)/54)**2+((y-239)/58)**2<1 ||
+          (Math.abs(x-625)<31 && y>247 && y<414) ||
+          ((x-620)/95)**2+((y-434)/94)**2<1))continue;
+      const light=(.299*d[i]+.587*d[i+1]+.114*d[i+2]);
+      const mid=bow?165:216;
+      for(let k=0;k<3;k++){
+        const v=rgb[k];
+        d[i+k]=light<mid?v*light/mid:v+(255-v)*(light-mid)/(255-mid);
+      }
+    }
+    g.putImageData(pixels,0,0);
+  }
+  if(decorationCache.size>=6)decorationCache.delete(decorationCache.keys().next().value);
+  decorationCache.set(key,c);return c;
+}
+function drawWedding(canvas,theme,artwork,photo,entry,sprite){
   const ctx=canvas.getContext('2d');ctx.save();ctx.scale(canvas.width/1280,canvas.height/906);
   const gold='#a58a53',ink='#473b2b',sage='#849079';
   const bg=ctx.createLinearGradient(0,0,1280,906);bg.addColorStop(0,'#f4e9d9');bg.addColorStop(.48,'#fffdf8');bg.addColorStop(1,'#eaddca');
   ctx.fillStyle=bg;ctx.fillRect(0,0,1280,906);
-  if(artwork)coverImage(ctx,artwork,0,0,1280,906);
+  if(theme.solidBackground){
+    ctx.fillStyle=theme.backgroundColor||'#fffdf8';ctx.fillRect(0,0,1280,906);
+  }
+  if(artwork&&!theme.solidBackground)coverImage(ctx,artwork,0,0,1280,906);
   else{
+    const hex=theme.backgroundColor||'#fffdf8';
+    const dark=theme.solidBackground && (.299*parseInt(hex.slice(1,3),16)+.587*parseInt(hex.slice(3,5),16)+.114*parseInt(hex.slice(5),16)<145);
+    const ink=dark?'#fffaf0':'#473b2b',gold=dark?'#f4d493':'#a58a53';
     ctx.strokeStyle=gold;ctx.lineWidth=1.6;ctx.strokeRect(22,22,1236,862);
     function sprig(x,y,angle){
       ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.strokeStyle=sage;ctx.lineWidth=2;
@@ -707,16 +750,7 @@ function drawWedding(canvas,theme,artwork,photo,entry){
     ctx.drawImage(photo,-w/2,-h/2,w,h);
     ctx.save();ctx.translate(0,-230);ctx.rotate(-.14);
     ctx.shadowColor='#39160044';ctx.shadowBlur=5;ctx.shadowOffsetY=3;
-    ctx.beginPath();ctx.moveTo(-84,-24);ctx.lineTo(84,-24);
-    for(let i=1;i<=24;i++)ctx.lineTo(84+2*Math.sin(i*4),-24+i*2);
-    ctx.lineTo(-84,24);
-    for(let i=1;i<=24;i++)ctx.lineTo(-84+2*Math.cos(i*5),24-i*2);
-    ctx.closePath();ctx.fillStyle=(theme.tapeColor||'#e5c89e')+'e6';ctx.fill();
-    ctx.shadowColor='transparent';ctx.clip();
-    for(let i=0;i<1600;i++){
-      ctx.fillStyle=i%2?'#fff3':'#34190014';
-      ctx.fillRect(Math.sin(i*714.3)*86,Math.sin(i*91.7)*24,2,.65);
-    }
+    ctx.drawImage(decoration(sprite,'tape',theme.tapeColor),-90,-27,180,54);
     ctx.restore();
     ctx.restore();
   }
@@ -724,30 +758,8 @@ function drawWedding(canvas,theme,artwork,photo,entry){
   ctx.save();ctx.translate(x,y);
   function torn(){ctx.beginPath();ctx.moveTo(0,8);for(let i=1;i<=40;i++)ctx.lineTo(w*i/40,3+Math.sin(i*2.31)*6);for(let i=1;i<=34;i++)ctx.lineTo(w-2+Math.sin(i*2.1)*5,h*i/34);for(let i=1;i<=40;i++)ctx.lineTo(w-w*i/40,h-3+Math.sin(i*2.19)*6);for(let i=1;i<=34;i++)ctx.lineTo(2+Math.sin(i*1.91)*5,h-h*i/34);ctx.closePath();}
   torn();ctx.shadowColor='#6b503740';ctx.shadowBlur=18;ctx.shadowOffsetY=9;ctx.fillStyle='#fffaf0';ctx.fill();ctx.shadowColor='transparent';ctx.strokeStyle='#e5d5b8';ctx.lineWidth=1;ctx.stroke();
-  // Fine gold ribbon bow and tails.
-  ctx.save();ctx.translate(w/2,6);
-  const ribbon=theme.ribbonColor||'#c89e59';
-  const metal=ctx.createLinearGradient(-16,0,16,0);
-  ['#80501b','#ffdf86','#996121','#fff4bf','#92551b'].forEach((c,i)=>metal.addColorStop(i/4,c));
-  function ring(rx,ry,cy){
-    ctx.beginPath();ctx.ellipse(0,cy,rx,ry,0,0,Math.PI*2);
-    ctx.lineWidth=6;ctx.strokeStyle=metal;ctx.stroke();
-  }
-  ctx.shadowColor='#46280066';ctx.shadowBlur=5;ctx.shadowOffsetY=3;
-  ring(14,14,25);
-  for(const side of [-1,1]){
-    ctx.save();ctx.scale(side,1);
-    const tail=new Path2D('M 0 -5 Q 57 9 96 39 L 96 55 Q 42 19 0 6 Z');
-    const loop=new Path2D('M 0 0 C 112 -85 135 42 0 6 L 0 0 M 12 0 C 101 21 98 -56 12 0 Z');
-    for(const path of [tail,loop]){
-      ctx.save();ctx.fillStyle=ribbon;ctx.fill(path,'evenodd');ctx.shadowColor='transparent';
-      const sheen=ctx.createLinearGradient(0,0,96,12);
-      ['#240e0066','#fff6','#0002','#fff4','#21090055'].forEach((c,i)=>sheen.addColorStop(i/4,c));
-      ctx.fillStyle=sheen;ctx.fill(path,'evenodd');ctx.strokeStyle='#582b0044';ctx.lineWidth=1;ctx.stroke(path);ctx.restore();
-    }
-    ctx.restore();
-  }
-  ctx.fillStyle=ribbon;ctx.fillRect(-10,-9,20,23);ring(9,28,-8);
+  ctx.save();ctx.shadowColor='#39160044';ctx.shadowBlur=5;ctx.shadowOffsetY=3;
+  ctx.drawImage(decoration(sprite,'bow',theme.ribbonColor),w/2-114,-44,228,110);
   ctx.restore();
   ctx.textAlign='center';ctx.fillStyle=gold;ctx.font='bold 82px Georgia';ctx.fillText('“',w/2,110);
   const msg=(entry?.message||'Wishing you a lifetime of love and beautiful memories.').trim().replace(/^["“]|["”]$/g,'');
@@ -760,7 +772,7 @@ function drawWedding(canvas,theme,artwork,photo,entry){
 }
 
 function renderThemePage(canvas,theme,artwork,photo,entry,foreground=null){
-  if(theme.layout==='wedding')return drawWedding(canvas,theme,artwork,photo,entry);
+  if(theme.layout==='wedding')return drawWedding(canvas,theme,artwork,photo,entry,foreground);
   if(theme.layout==='backstage'||theme.layout==='scrapbook')return drawBackstage(canvas,artwork,photo,entry,foreground);
   const ctx=canvas.getContext('2d'),width=canvas.width,height=canvas.height;
   ctx.save();

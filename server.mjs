@@ -51,7 +51,7 @@ if (!get("SELECT value FROM settings WHERE name='demo'")) {
   run('INSERT INTO entries (event,name,message) VALUES (?,?,?)',demo.id,'Azim','A big thank you to the team behind the scenes.');
   run("INSERT INTO settings VALUES ('demo',?)",demo.id);
 }
-const files = new Map([['/app.js','text/javascript'],['/style.css','text/css']]);
+const files = new Map([['/wedding-decor.webp','image/webp'],['/app.js','text/javascript'],['/style.css','text/css']]);
 const attempts = new Map();
 const port=Number(process.env.PORT||8787);
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -167,7 +167,8 @@ export async function route(req,res,path) {
     const clean={artwork,layout:['backstage','scrapbook','wedding'].includes(theme.layout)?theme.layout:'custom',layer:theme.layer,font:theme.font,textColor:theme.textColor,frameColor:theme.frameColor};
     if(clean.layout==='wedding'){
       clean.title=event.name;
-      for(const key of ['tapeColor','ribbonColor']){
+      clean.solidBackground=theme.solidBackground===true;
+      for(const key of ['tapeColor','ribbonColor','backgroundColor']){
         if(theme[key]===undefined)continue;
         requireThat(typeof theme[key]==='string' && /^#[0-9a-f]{6}$/i.test(theme[key]),400,'Choose valid decoration colours.');
         clean[key]=theme[key];
