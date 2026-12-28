@@ -859,7 +859,7 @@ function drawWedding(canvas,theme,artwork,photo,entry,sprite){
     ctx.strokeStyle=gold;ctx.beginPath();ctx.moveTo(470,242);ctx.lineTo(810,242);ctx.stroke();
   }
   if(photo){
-    ctx.save();ctx.translate(373,548);ctx.rotate(-.07);
+    ctx.save();ctx.translate(388,548);ctx.rotate(-.07);
     ctx.shadowColor='#4d382c55';ctx.shadowBlur=23;ctx.shadowOffsetY=11;
     ctx.fillStyle='#fffefa';ctx.fillRect(-270,-231,540,462);ctx.shadowColor='transparent';
     ctx.fillStyle='#e6e0d5';ctx.fillRect(-253,-215,506,430);
@@ -871,20 +871,20 @@ function drawWedding(canvas,theme,artwork,photo,entry,sprite){
     ctx.restore();
     ctx.restore();
   }
-  const x=photo?673:350,y=320,w=photo?505:580,h=470;
+  const x=photo?658:350,y=320,w=photo?505:580,h=470;
   ctx.save();ctx.translate(x,y);
   function torn(){ctx.beginPath();ctx.moveTo(0,8);for(let i=1;i<=40;i++)ctx.lineTo(w*i/40,3+Math.sin(i*2.31)*6);for(let i=1;i<=34;i++)ctx.lineTo(w-2+Math.sin(i*2.1)*5,h*i/34);for(let i=1;i<=40;i++)ctx.lineTo(w-w*i/40,h-3+Math.sin(i*2.19)*6);for(let i=1;i<=34;i++)ctx.lineTo(2+Math.sin(i*1.91)*5,h-h*i/34);ctx.closePath();}
   torn();ctx.shadowColor='#6b503740';ctx.shadowBlur=18;ctx.shadowOffsetY=9;ctx.fillStyle='#fffaf0';ctx.fill();ctx.shadowColor='transparent';ctx.strokeStyle='#e5d5b8';ctx.lineWidth=1;ctx.stroke();
   ctx.save();ctx.shadowColor='#39160044';ctx.shadowBlur=5;ctx.shadowOffsetY=3;
   ctx.drawImage(decoration(sprite,'bow',theme.ribbonColor),w/2-114,-44,228,110);
   ctx.restore();
-  ctx.textAlign='center';ctx.fillStyle=gold;ctx.font='bold 82px Georgia';ctx.fillText('“',w/2,110);
+  ctx.textAlign='center';ctx.fillStyle=gold;ctx.font='82px Georgia';ctx.fillText('“',w/2,110);
   const msg=(entry?.message||'Wishing you a lifetime of love and beautiful memories.').trim().replace(/^["“]|["”]$/g,'');
-  function fitted(value,top,height,max,italic=true){let size=max;const font=()=>ctx.font=(italic?'bold italic ':'bold ')+size+'px Georgia, serif';font();while(size>12&&writeLines(ctx,value,0,0,w-70,size*1.26,false)>height){size--;font();}const total=writeLines(ctx,value,0,0,w-70,size*1.26,false);writeLines(ctx,value,w/2,top+(height-total)/2+size,w-70,size*1.26);}
-  ctx.fillStyle='#352116';fitted(msg,111,230,42);
+  function fitted(value,top,height,max,italic=true){let size=max;const font=()=>ctx.font=(italic?'italic ':'normal ')+size+'px Georgia, serif';font();while(size>12&&writeLines(ctx,value,0,0,w-70,size*1.26,false)>height){size--;font();}const total=writeLines(ctx,value,0,0,w-70,size*1.26,false);writeLines(ctx,value,w/2,top+(height-total)/2+size,w-70,size*1.26);}
+  ctx.fillStyle='#000000';fitted(msg,111,230,42);
   ctx.strokeStyle=gold;ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(w*.18,354);ctx.quadraticCurveTo(w*.34,338,w*.47,354);ctx.quadraticCurveTo(w*.50,361,w*.53,354);ctx.quadraticCurveTo(w*.66,338,w*.82,354);ctx.stroke();
-  ctx.fillStyle='#80612f';ctx.font='italic 21px Georgia, serif';ctx.fillText('From our guest',w/2,393);
-  ctx.fillStyle='#352116';fitted(entry?.name||'Guest memories',400,54,35,false);
+  ctx.fillStyle='#000000';ctx.font='italic 21px Georgia, serif';ctx.fillText('From our guest',w/2,393);
+  ctx.fillStyle='#000000';fitted(entry?.name||'Guest memories',400,54,35,false);
   ctx.restore();ctx.restore();
 }
 
