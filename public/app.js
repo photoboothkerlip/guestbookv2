@@ -479,7 +479,35 @@ function themeEditor(id,event){
   const uploadCaption=element('span','Theme artwork (PNG / JPG, up to 8 MB)');
   const uploadLabel=append(element('label'),uploadCaption,upload);
   const scrapbookHint=element('p','Upload only your new background (3508 × 2480 px recommended). The angled photo, tape, torn-paper wish card and handwritten text stay in their original positions. No photo or text placeholders are needed.');
+  const decor=element('div'), colours={};
+  decor.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:12px';
+  const hint=element('span');
+  let picking=null;
+  function cancelPick(){
+    picking=null;canvas.style.cursor='';hint.textContent='';
+  }
+  for(const [key,label,base] of [['tapeColor','Tape','#e5c89e'],['ribbonColor','Ribbon','#c89e59']]){
+    const input=element('input');input.type='color';
+    input.value= wedding && event.theme[key] || base;
+    colours[key]=input;
+    input.oninput=()=>{cancelPick();preview()};
+    decor.append(append(element('label',label+' '),input),
+      button('Pick '+label.toLowerCase()+' from preview',()=>{
+        if(picking===input)return cancelPick();
+        picking=input;canvas.style.cursor='crosshair';
+        hint.textContent='Tap a colour in the preview below. Press the same button to cancel.';
+      }));
+    if(window.EyeDropper && window.isSecureContext)decor.append(button('Sample screen for '+label.toLowerCase(),async()=>{
+      cancelPick();
+      try{input.value=(await new EyeDropper().open()).sRGBHex;preview()}
+      catch(e){if(e.name!=='AbortError')hint.textContent='Use the preview picker instead.'}
+    }));
+  }
+  decor.append(button('Reset colours',()=>{
+    cancelPick();colours.tapeColor.value='#e5c89e';colours.ribbonColor.value='#c89e59';preview();
+  }),hint);
   function updateLayout(){
+    cancelPick();decor.style.display=wedding?'flex':'none';
     const backstage=!wedding&&layout.value==='backstage';
     weddingTab.className=wedding?'primary':'';companyTab.className=wedding?'':'primary';
     weddingTab.setAttribute('aria-pressed',String(wedding));companyTab.setAttribute('aria-pressed',String(!wedding));
@@ -491,7 +519,7 @@ function themeEditor(id,event){
     upload.value='';
   }
   function selectedTheme(){
-    if(wedding)return {...structuredClone(defaultTheme),layout:'wedding',artwork:weddingArtwork,title:event.name};
+    if(wedding)return {...structuredClone(defaultTheme),layout:'wedding',artwork:weddingArtwork,title:event.name,tapeColor:colours.tapeColor.value,ribbonColor:colours.ribbonColor.value};
     return layout.value==='backstage'
       ? {...structuredClone(defaultTheme),layout:'backstage',artwork:backstageArtwork}
       : layout.value==='scrapbook'
@@ -589,7 +617,17 @@ function themeEditor(id,event){
     try{await api('/crew/'+id+'/theme',{theme:null});await crewEvent(id);}
     catch(error){status.textContent=error.message;status.className='status error';reset.disabled=false;}
   });
-  panel.append(tabs,layoutLabel,weddingHint,scrapbookHint,uploadLabel,removeWeddingArt,controls,
+  canvas.addEventListener('click',e=>{
+    if(!picking||!wedding)return;
+    const r=canvas.getBoundingClientRect();
+    const pixel=(v,n)=>Math.max(0,Math.min(n-1,Math.floor(v*n)));
+    try{
+      const rgba=canvas.getContext('2d').getImageData(pixel((e.clientX-r.left)/r.width,canvas.width),pixel((e.clientY-r.top)/r.height,canvas.height),1,1).data;
+      picking.value='#'+Array.from(rgba.slice(0,3),n=>n.toString(16).padStart(2,'0')).join('');
+      cancelPick();preview();
+    }catch{cancelPick();hint.textContent='Unable to sample this image. Use the colour swatch.'}
+  });
+  panel.append(tabs,layoutLabel,weddingHint,scrapbookHint,uploadLabel,removeWeddingArt,controls,decor,
     button('Refresh preview',preview),canvas,append(element('div','','actions'),save,reset),status);
   preview();
   return panel;
@@ -667,7 +705,19 @@ function drawWedding(canvas,theme,artwork,photo,entry){
     ctx.fillStyle='#e6e0d5';ctx.fillRect(-253,-215,506,430);
     const fit=Math.min(506/photo.naturalWidth,430/photo.naturalHeight),w=photo.naturalWidth*fit,h=photo.naturalHeight*fit;
     ctx.drawImage(photo,-w/2,-h/2,w,h);
-    ctx.save();ctx.rotate(-.10);ctx.fillStyle='#cfb78cbd';ctx.fillRect(-84,-249,168,48);ctx.restore();
+    ctx.save();ctx.translate(0,-230);ctx.rotate(-.14);
+    ctx.shadowColor='#39160044';ctx.shadowBlur=5;ctx.shadowOffsetY=3;
+    ctx.beginPath();ctx.moveTo(-84,-24);ctx.lineTo(84,-24);
+    for(let i=1;i<=24;i++)ctx.lineTo(84+2*Math.sin(i*4),-24+i*2);
+    ctx.lineTo(-84,24);
+    for(let i=1;i<=24;i++)ctx.lineTo(-84+2*Math.cos(i*5),24-i*2);
+    ctx.closePath();ctx.fillStyle=(theme.tapeColor||'#e5c89e')+'e6';ctx.fill();
+    ctx.shadowColor='transparent';ctx.clip();
+    for(let i=0;i<1600;i++){
+      ctx.fillStyle=i%2?'#fff3':'#34190014';
+      ctx.fillRect(Math.sin(i*714.3)*86,Math.sin(i*91.7)*24,2,.65);
+    }
+    ctx.restore();
     ctx.restore();
   }
   const x=photo?691:350,y=320,w=photo?505:580,h=470;
@@ -675,7 +725,30 @@ function drawWedding(canvas,theme,artwork,photo,entry){
   function torn(){ctx.beginPath();ctx.moveTo(0,8);for(let i=1;i<=40;i++)ctx.lineTo(w*i/40,3+Math.sin(i*2.31)*6);for(let i=1;i<=34;i++)ctx.lineTo(w-2+Math.sin(i*2.1)*5,h*i/34);for(let i=1;i<=40;i++)ctx.lineTo(w-w*i/40,h-3+Math.sin(i*2.19)*6);for(let i=1;i<=34;i++)ctx.lineTo(2+Math.sin(i*1.91)*5,h-h*i/34);ctx.closePath();}
   torn();ctx.shadowColor='#6b503740';ctx.shadowBlur=18;ctx.shadowOffsetY=9;ctx.fillStyle='#fffaf0';ctx.fill();ctx.shadowColor='transparent';ctx.strokeStyle='#e5d5b8';ctx.lineWidth=1;ctx.stroke();
   // Fine gold ribbon bow and tails.
-  ctx.save();ctx.translate(w/2,4);ctx.strokeStyle=gold;ctx.lineWidth=9;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(-110,-83,-125,16,0,0);ctx.bezierCurveTo(120,-76,112,18,0,0);ctx.moveTo(0,0);ctx.quadraticCurveTo(-22,43,-72,57);ctx.moveTo(0,0);ctx.quadraticCurveTo(20,41,72,57);ctx.stroke();ctx.fillStyle='#d5bc86';ctx.beginPath();ctx.arc(0,0,11,0,Math.PI*2);ctx.fill();ctx.restore();
+  ctx.save();ctx.translate(w/2,6);
+  const ribbon=theme.ribbonColor||'#c89e59';
+  const metal=ctx.createLinearGradient(-16,0,16,0);
+  ['#80501b','#ffdf86','#996121','#fff4bf','#92551b'].forEach((c,i)=>metal.addColorStop(i/4,c));
+  function ring(rx,ry,cy){
+    ctx.beginPath();ctx.ellipse(0,cy,rx,ry,0,0,Math.PI*2);
+    ctx.lineWidth=6;ctx.strokeStyle=metal;ctx.stroke();
+  }
+  ctx.shadowColor='#46280066';ctx.shadowBlur=5;ctx.shadowOffsetY=3;
+  ring(14,14,25);
+  for(const side of [-1,1]){
+    ctx.save();ctx.scale(side,1);
+    const tail=new Path2D('M 0 -5 Q 57 9 96 39 L 96 55 Q 42 19 0 6 Z');
+    const loop=new Path2D('M 0 0 C 112 -85 135 42 0 6 L 0 0 M 12 0 C 101 21 98 -56 12 0 Z');
+    for(const path of [tail,loop]){
+      ctx.save();ctx.fillStyle=ribbon;ctx.fill(path,'evenodd');ctx.shadowColor='transparent';
+      const sheen=ctx.createLinearGradient(0,0,96,12);
+      ['#240e0066','#fff6','#0002','#fff4','#21090055'].forEach((c,i)=>sheen.addColorStop(i/4,c));
+      ctx.fillStyle=sheen;ctx.fill(path,'evenodd');ctx.strokeStyle='#582b0044';ctx.lineWidth=1;ctx.stroke(path);ctx.restore();
+    }
+    ctx.restore();
+  }
+  ctx.fillStyle=ribbon;ctx.fillRect(-10,-9,20,23);ring(9,28,-8);
+  ctx.restore();
   ctx.textAlign='center';ctx.fillStyle=gold;ctx.font='bold 82px Georgia';ctx.fillText('“',w/2,110);
   const msg=(entry?.message||'Wishing you a lifetime of love and beautiful memories.').trim().replace(/^["“]|["”]$/g,'');
   function fitted(value,top,height,max,italic=true){let size=max;const font=()=>ctx.font=(italic?'italic ':'')+size+'px Georgia';font();while(size>12&&writeLines(ctx,value,0,0,w-70,size*1.26,false)>height){size--;font();}const total=writeLines(ctx,value,0,0,w-70,size*1.26,false);writeLines(ctx,value,w/2,top+(height-total)/2+size,w-70,size*1.26);}
