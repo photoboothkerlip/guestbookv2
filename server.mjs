@@ -162,7 +162,7 @@ export async function route(req,res,path) {
     requireThat(['background','overlay'].includes(theme.layer),400,'Choose a theme layer.');
     requireThat(['Georgia','Arial','Times New Roman'].includes(theme.font),400,'Choose a supported font.');
     requireThat(/^#[0-9a-f]{6}$/i.test(theme.textColor) && /^#[0-9a-f]{6}$/i.test(theme.frameColor),400,'Choose valid colours.');
-    const clean={artwork,layout:theme.layout==='backstage'?'backstage':'custom',layer:theme.layer,font:theme.font,textColor:theme.textColor,frameColor:theme.frameColor};
+    const clean={artwork,layout:['backstage','scrapbook'].includes(theme.layout)?theme.layout:'custom',layer:theme.layer,font:theme.font,textColor:theme.textColor,frameColor:theme.frameColor};
     for(const key of ['photo','message','name']){
       const box=theme[key];
       requireThat(box && ['x','y','width','height'].every(k=>typeof box[k]==='number' && Number.isFinite(box[k])),400,'Set valid positions.');

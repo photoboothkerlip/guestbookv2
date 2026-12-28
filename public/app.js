@@ -262,8 +262,8 @@ async function album(id){
       const card=element('article','','album-memory'+(entry.photo?' has-photo':''));
       if(theme){
         const canvas=element('canvas','','themed-memory');canvas.width=1052;canvas.height=744;canvas.setAttribute('aria-label',entry.name+': '+entry.message);card.append(canvas);
-        (async()=>{const art=await loadImage(theme.layout==='backstage'?backstageArtwork:theme.artwork);let photo=null;if(entry.photo){try{photo=await loadImage(photoUrl('album',id,entry.photo));}catch{}}renderThemePage(canvas,theme,art,photo,entry);})().catch(()=>{canvas.replaceWith(element('p','Theme preview unavailable'));});
-        const save=button('Download image',async()=>{try{const full=document.createElement('canvas');full.width=3508;full.height=2480;const art=await loadImage(theme.layout==='backstage'?backstageArtwork:theme.artwork);let photo=null;if(entry.photo)photo=await loadImage(photoUrl('album',id,entry.photo));renderThemePage(full,theme,art,photo,entry);const blob=await new Promise(r=>full.toBlob(r,'image/jpeg',.95));if(!blob)throw Error('Image export failed');const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='Kerlip-entry-'+entry.id+'.jpg';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){showError(e);}});card.append(save);gallery.append(card);continue;
+        (async()=>{const [art,foreground]=await loadThemeArtwork(theme);let photo=null;if(entry.photo){try{photo=await loadImage(photoUrl('album',id,entry.photo));}catch{}}renderThemePage(canvas,theme,art,photo,entry,foreground);})().catch(()=>{canvas.replaceWith(element('p','Theme preview unavailable'));});
+        const save=button('Download image',async()=>{try{const full=document.createElement('canvas');full.width=3508;full.height=2480;const [art,foreground]=await loadThemeArtwork(theme);let photo=null;if(entry.photo)photo=await loadImage(photoUrl('album',id,entry.photo));renderThemePage(full,theme,art,photo,entry,foreground);const blob=await new Promise(r=>full.toBlob(r,'image/jpeg',.95));if(!blob)throw Error('Image export failed');const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='Kerlip-entry-'+entry.id+'.jpg';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){showError(e);}});card.append(save);gallery.append(card);continue;
       }
       if(entry.photo){
         const photo=image(photoUrl('album',id,entry.photo),'Booth photo from '+entry.name);
@@ -455,27 +455,35 @@ const defaultTheme={
 function themeEditor(id,event){
   const panel=append(element('section','','pdf-theme'),element('h2','PDF theme'),
     element('p','Upload an A4 landscape design, ideally 3508 × 2480 px. Use a transparent PNG for an overlay. Keep the photo, message and name areas empty.'));
-  let draft=structuredClone(event.theme||defaultTheme),revision=0;
+  let draft=structuredClone(event.theme?.layout==='scrapbook'?defaultTheme:(event.theme||defaultTheme)),revision=0;
+  let scrapbookArtwork=event.theme?.layout==='scrapbook'?event.theme.artwork:null;
   const status=element('p','','status');status.setAttribute('role','status');
   const upload=element('input');upload.type='file';upload.accept='image/png,image/jpeg';
   const canvas=element('canvas','','theme-preview');canvas.width=1754;canvas.height=1240;
   canvas.setAttribute('aria-label','PDF theme preview');
   const controls=element('div','','theme-controls');
   const layout=element('select');
-  for(const [value,label] of [['custom','Custom artwork'],['backstage','Rock & Roll Night — backstage scrapbook']]){
+  for(const [value,label] of [['custom','Custom artwork'],['backstage','Rock & Roll Night — backstage scrapbook'],['scrapbook','Scrapbook — custom background']]){
     const option=element('option',label);option.value=value;layout.append(option);
   }
-  layout.value=draft.layout||'custom';
-  const uploadLabel=append(element('label','Theme artwork (PNG / JPG, up to 8 MB)'),upload);
+  layout.value=event.theme?.layout||'custom';
+  const uploadCaption=element('span','Theme artwork (PNG / JPG, up to 8 MB)');
+  const uploadLabel=append(element('label'),uploadCaption,upload);
+  const scrapbookHint=element('p','Upload only your new background (3508 × 2480 px recommended). The angled photo, tape, torn-paper wish card and handwritten text stay in their original positions. No photo or text placeholders are needed.');
   function updateLayout(){
     const backstage=layout.value==='backstage';
-    controls.style.display=backstage?'none':'';
+    controls.style.display=layout.value==='custom'?'':'none';
     uploadLabel.style.display=backstage?'none':'';
+    scrapbookHint.hidden=layout.value!=='scrapbook';
+    uploadCaption.textContent=layout.value==='scrapbook'?'Custom background artwork (PNG / JPG, up to 8 MB)':'Theme artwork (PNG / JPG, up to 8 MB)';
+    upload.value='';
   }
   function selectedTheme(){
     return layout.value==='backstage'
       ? {...structuredClone(defaultTheme),layout:'backstage',artwork:backstageArtwork}
-      : {...draft,layout:'custom'};
+      : layout.value==='scrapbook'
+        ? {...structuredClone(defaultTheme),layout:'scrapbook',artwork:scrapbookArtwork}
+        : {...draft,layout:'custom'};
   }
   layout.onchange=()=>{updateLayout();preview();};
   updateLayout();
@@ -522,16 +530,17 @@ function themeEditor(id,event){
       if(!chosen.artwork){
         ctx.fillStyle='#fffaf3';ctx.fillRect(0,0,canvas.width,canvas.height);
         ctx.fillStyle='#382013';ctx.font='40px Georgia';ctx.fillText('Upload artwork to preview your theme',70,100);
+        status.textContent='Choose a background image to preview and save.';status.className='status';
         return;
       }
-      const artwork=await loadImage(chosen.artwork);
+      const [artwork,foreground]=await loadThemeArtwork(chosen);
       const sample=event.entries.find(entry=>entry.photo)||event.entries[0]||{name:'Sample guest',message:'Wishing you a lifetime of beautiful memories.'};
       let photo=null;
       if(sample.photo){
         try{photo=await loadImage(photoUrl('crew',id,sample.photo));}catch{}
       }
       if(version!==revision)return;
-      renderThemePage(canvas,chosen,artwork,photo,sample);
+      renderThemePage(canvas,chosen,artwork,photo,sample,foreground);
       status.textContent='Preview ready. Save to apply this theme to the event.';
       status.className='status';
     }catch(error){if(version===revision){status.textContent=error.message;status.className='status error';}}
@@ -539,7 +548,7 @@ function themeEditor(id,event){
   layer.onchange=()=>{draft.layer=layer.value;preview();};
   font.onchange=()=>{draft.font=font.value;preview();};
   upload.onchange=async()=>{
-    const file=upload.files[0];if(!file)return;
+    const file=upload.files[0],mode=layout.value;if(!file)return;
     save.disabled=true;
     try{
       if(file.size>8_388_608)throw new Error('Choose a PNG or JPG under 8 MB.');
@@ -547,7 +556,8 @@ function themeEditor(id,event){
         const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Could not read artwork.'));reader.readAsDataURL(file);
       });
       await loadImage(url);
-      draft.artwork=url;await preview();
+      if(mode==='scrapbook')scrapbookArtwork=url;else draft.artwork=url;
+      await preview();
     }catch(error){status.textContent=error.message;status.className='status error';}
     finally{save.disabled=false;}
   };
@@ -566,14 +576,33 @@ function themeEditor(id,event){
     try{await api('/crew/'+id+'/theme',{theme:null});await crewEvent(id);}
     catch(error){status.textContent=error.message;status.className='status error';reset.disabled=false;}
   });
-  panel.append(append(element('label','Entry layout'),layout),uploadLabel,controls,
+  panel.append(append(element('label','Entry layout'),layout),scrapbookHint,uploadLabel,controls,
     button('Refresh preview',preview),canvas,append(element('div','','actions'),save,reset),status);
   preview();
   return panel;
 }
-function drawBackstage(canvas,artwork,photo,entry){
+// Both scrapbook modes use the same photo and wish geometry. Custom backgrounds
+// retain just the foreground pieces of the original flattened artwork.
+let scrapbookForegroundPromise;
+async function loadThemeArtwork(theme){
+  const artwork=await loadImage(theme?.layout==='backstage'?backstageArtwork:(theme?.artwork||pdfArtwork));
+  if(theme?.layout!=='scrapbook')return [artwork,null];
+  scrapbookForegroundPromise ||= loadImage(backstageArtwork).catch(error=>{scrapbookForegroundPromise=null;throw error;});
+  return [artwork,await scrapbookForegroundPromise];
+}
+function drawBackstage(canvas,artwork,photo,entry,foreground=null){
   const ctx=canvas.getContext('2d');ctx.save();ctx.scale(canvas.width/1452,canvas.height/1023);
+  if(foreground){ctx.fillStyle='#fffaf3';ctx.fillRect(0,0,1452,1023);}
   ctx.drawImage(artwork,0,0,1452,1023);
+  function drawPiece(source,points){
+    ctx.save();ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.clip();
+    ctx.drawImage(source,0,0,1452,1023);ctx.restore();
+  }
+  if(foreground){
+    // Torn-paper card (behind the tilted frame), then frame and its two tape strips.
+    drawPiece(foreground,[[836,274],[855,273],[870,279],[885,274],[905,282],[924,281],[944,288],[962,286],[978,294],[1000,295],[1013,273],[1114,296],[1107,317],[1124,319],[1147,325],[1168,327],[1186,332],[1204,332],[1223,340],[1245,341],[1262,349],[1258,373],[1259,402],[1254,431],[1254,456],[1246,486],[1239,515],[1232,536],[1226,559],[1214,583],[1209,606],[1204,628],[1198,650],[1192,674],[1168,674],[1148,668],[1127,667],[1107,661],[1085,658],[1065,654],[1046,660],[1022,660],[1001,655],[981,653],[961,647],[939,644],[919,638],[899,635],[878,627]]);
+    drawPiece(foreground,[[177,257],[844,208],[881,662],[211,705]]);
+  }
   ctx.save();ctx.translate(529,456);ctx.rotate(-.075);
   ctx.beginPath();ctx.rect(-328,-218,656,436);ctx.clip();
   if(photo)coverImage(ctx,photo,-328,-218,656,436);
@@ -581,7 +610,7 @@ function drawBackstage(canvas,artwork,photo,entry){
   ctx.restore();
   // Restore the original textured tape above the dynamic photo.
   for(const points of [[[190,268],[318,206],[335,248],[207,316]],[[738,668],[851,616],[870,653],[752,703]]]){
-    ctx.save();ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.clip();ctx.drawImage(artwork,0,0,1452,1023);ctx.restore();
+    drawPiece(foreground||artwork,points);
   }
   ctx.save();ctx.translate(1065,478);ctx.rotate(.045);ctx.textAlign='center';ctx.fillStyle='#201914';
   function note(value,top,height,max){let size=max;const set=()=>ctx.font='italic '+size+'px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';set();while(writeLines(ctx,value,0,0,315,size*1.2,false)>height&&size>12){size--;set();}const total=writeLines(ctx,value,0,0,315,size*1.2,false);writeLines(ctx,value,0,top+(height-total)/2+size,315,size*1.2);}
@@ -589,8 +618,8 @@ function drawBackstage(canvas,artwork,photo,entry){
   ctx.restore();ctx.restore();
 }
 
-function renderThemePage(canvas,theme,artwork,photo,entry){
-  if(theme.layout==='backstage')return drawBackstage(canvas,artwork,photo,entry);
+function renderThemePage(canvas,theme,artwork,photo,entry,foreground=null){
+  if(theme.layout==='backstage'||theme.layout==='scrapbook')return drawBackstage(canvas,artwork,photo,entry,foreground);
   const ctx=canvas.getContext('2d'),width=canvas.width,height=canvas.height;
   ctx.save();
   ctx.fillStyle='#fffaf3';ctx.fillRect(0,0,width,height);
@@ -628,7 +657,7 @@ async function downloadPdf(event,id){
   canvas.width=event.theme?3508:1754;
   canvas.height=event.theme?2480:1240;
   const ctx=canvas.getContext('2d'),pages=[];
-  const artwork=await loadImage(event.theme?.layout==='backstage'?backstageArtwork:(event.theme?.artwork||pdfArtwork));
+  const [artwork,foreground]=await loadThemeArtwork(event.theme);
   const missingPhotos=[];
   const entries=event.entries.length?event.entries:[null];
   const photoArea={x:81,y:243,width:646,height:536};
@@ -639,7 +668,7 @@ async function downloadPdf(event,id){
       catch{missingPhotos.push(entry.name);}
     }
     if(event.theme){
-      renderThemePage(canvas,event.theme,artwork,photo,entry);
+      renderThemePage(canvas,event.theme,artwork,photo,entry,foreground);
     }else{
     ctx.save();
     ctx.scale(canvas.width/artwork.naturalWidth,canvas.height/artwork.naturalHeight);

@@ -40,3 +40,7 @@ For the Rock & Roll Night design, choose **Crew > Manage > PDF theme > Entry lay
 
 ## V2 update
 Backstage now uses artwork adapted from the supplied reference, with the sample photo and handwriting replaced dynamically. Saved backstage events automatically use the revised artwork. The organiser gallery uses the same theme renderer and supports individual JPEG downloads. Custom themed PDFs export at 3508 x 2480. Back up your data folder, stop Node, replace server.mjs and public files, restart, and refresh the browser. Handwriting uses locally available system fonts; appearance may vary by device. Slideshow and video retain their previous design.
+
+
+## Custom scrapbook background
+In Crew > Manage > PDF theme, select **Scrapbook — custom background**. Upload a background-only PNG or JPG (up to 8 MB; 3508 × 2480 px recommended), preview and save. The original scrapbook's tilted photo, tape, wish card and handwriting geometry stay fixed. The organiser gallery, individual image downloads and PDF use the saved background. Each event has its own theme; existing Rock & Roll themes are unchanged.
