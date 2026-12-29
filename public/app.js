@@ -441,7 +441,7 @@ function openSlideshow(event,id,trigger){
 
 async function exportHighlight(event,id){
   const canvas=element('canvas');
-  const width=1754,height=1240;
+  const width=1280,height=906,playbackSpeed=2.5;
   canvas.width=width;canvas.height=height;
   if(!canvas.captureStream || typeof MediaRecorder==='undefined')throw new Error('Video export is unavailable in this browser. Try Edge or Chrome.');
   const mimeType=['video/mp4','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
@@ -450,7 +450,7 @@ async function exportHighlight(event,id){
   notice.textContent='Preparing guestbook pages…';
   const [artwork,foreground]=await loadThemeArtwork(event.theme);
   const context=canvas.getContext('2d',{alpha:false});
-  const transition=1100;
+  const transition=1100/playbackSpeed;
   const pages=albumPages(event);
   let missing=0;
   async function prepare(entry){
@@ -469,7 +469,7 @@ async function exportHighlight(event,id){
   const stream=canvas.captureStream(24);
   let recorder;
   try{
-    recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:8000000});
+    recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:2000000});
     const chunks=[];
     const recording=new Promise((resolve,reject)=>{
       recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
@@ -497,7 +497,7 @@ async function exportHighlight(event,id){
       recorder.start(1000);
       for(let i=0;i<pages.length;i++){
         notice.textContent='Recording page '+(i+1)+' of '+pages.length+' — keep this tab visible.';
-        const hold=Math.max(4500,(pages[i].message||'').length*42);
+        const hold=Math.max(4500,(pages[i].message||'').length*42)/playbackSpeed;
         // Decode only the following page while the current one remains fully visible.
         const [,next]=await Promise.all([
           animate(hold,()=>context.drawImage(current,0,0)),
