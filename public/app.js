@@ -364,11 +364,41 @@ function albumPages(event){
   return event.entries.length?event.entries:[null];
 }
 // Reflect the lifted part of a sheet about a moving diagonal crease.
+function drawPaperFlip(ctx,from,to,t,backwards=false){
+  const {width:w,height:h}=ctx.canvas;
+  if(t<=0||t>=1){ctx.drawImage(t<=0?from:to,0,0,w,h);return;}
+  const progress=t*t*(3-2*t),dir=backwards?-1:1;
+  const angle=dir*(.22-.12*progress);
+  const margin=h*Math.abs(Math.tan(angle))/2;
+  const x=backwards?-margin+progress*(w+2*margin):w+margin-progress*(w+2*margin);
+  ctx.clearRect(0,0,w,h);
+  ctx.drawImage(to,0,0,w,h);
+  ctx.save();
+  ctx.translate(x,h/2);ctx.rotate(angle);ctx.scale(dir,1);
+  const extent=w*3;
+  const shadow=ctx.createLinearGradient(0,0,w*.13,0);
+  shadow.addColorStop(0,'rgba(25,14,8,.42)');shadow.addColorStop(1,'rgba(25,14,8,0)');
+  ctx.fillStyle=shadow;ctx.fillRect(0,-extent,w*.13,extent*2);
+  ctx.beginPath();ctx.rect(-extent,-extent,extent,extent*2);ctx.clip();
+  ctx.save();ctx.resetTransform();ctx.drawImage(from,0,0,w,h);ctx.restore();
+  ctx.scale(-dir,1);ctx.rotate(-angle);ctx.translate(-x,-h/2);
+  ctx.shadowColor='rgba(25,14,8,.35)';ctx.shadowBlur=w*.022;
+  ctx.fillStyle='#fffaf1';ctx.fillRect(0,0,w,h);
+  ctx.shadowColor='transparent';ctx.globalAlpha=.13;
+  ctx.drawImage(from,0,0,w,h);ctx.globalAlpha=1;
+  ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
+  ctx.translate(x,h/2);ctx.rotate(angle);ctx.scale(dir,1);
+  const curl=ctx.createLinearGradient(0,0,w*.18,0);
+  curl.addColorStop(0,'#513d2e66');curl.addColorStop(.13,'#c2ad9440');
+  curl.addColorStop(.4,'#ffffffaa');curl.addColorStop(1,'#ab907226');
+  ctx.fillStyle=curl;ctx.fillRect(0,-extent,extent,extent*2);
+  ctx.restore();
+}
 function flipSheet(stage,from,to,backwards,active){
   const sheet=element('canvas');
   sheet.width=Math.min(1600,from.width);
   sheet.height=Math.round(sheet.width*from.height/from.width);
-  const ctx=sheet.getContext('2d'),w=sheet.width,h=sheet.height;
+  const ctx=sheet.getContext('2d');
   sheet.setAttribute('aria-hidden','true');
   stage.replaceChildren(sheet);
   return new Promise((resolve,reject)=>{
@@ -378,32 +408,7 @@ function flipSheet(stage,from,to,backwards,active){
         if(!active())return resolve();
         start??=now;
         const t=Math.min(1,(now-start)/1050);
-        const progress=t*t*(3-2*t),dir=backwards?-1:1;
-        const angle=dir*(.22-.12*progress);
-        const margin=h*Math.abs(Math.tan(angle))/2;
-        const x=backwards?-margin+progress*(w+2*margin):w+margin-progress*(w+2*margin);
-        ctx.clearRect(0,0,w,h);
-        ctx.drawImage(to,0,0,w,h);
-        ctx.save();
-        ctx.translate(x,h/2);ctx.rotate(angle);ctx.scale(dir,1);
-        const extent=w*3;
-        const shadow=ctx.createLinearGradient(0,0,w*.13,0);
-        shadow.addColorStop(0,'rgba(25,14,8,.42)');shadow.addColorStop(1,'rgba(25,14,8,0)');
-        ctx.fillStyle=shadow;ctx.fillRect(0,-extent,w*.13,extent*2);
-        ctx.beginPath();ctx.rect(-extent,-extent,extent,extent*2);ctx.clip();
-        ctx.save();ctx.resetTransform();ctx.drawImage(from,0,0,w,h);ctx.restore();
-        ctx.scale(-dir,1);ctx.rotate(-angle);ctx.translate(-x,-h/2);
-        ctx.shadowColor='rgba(25,14,8,.35)';ctx.shadowBlur=w*.022;
-        ctx.fillStyle='#fffaf1';ctx.fillRect(0,0,w,h);
-        ctx.shadowColor='transparent';ctx.globalAlpha=.13;
-        ctx.drawImage(from,0,0,w,h);ctx.globalAlpha=1;
-        ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
-        ctx.translate(x,h/2);ctx.rotate(angle);ctx.scale(dir,1);
-        const curl=ctx.createLinearGradient(0,0,w*.18,0);
-        curl.addColorStop(0,'#513d2e66');curl.addColorStop(.13,'#c2ad9440');
-        curl.addColorStop(.4,'#ffffffaa');curl.addColorStop(1,'#ab907226');
-        ctx.fillStyle=curl;ctx.fillRect(0,-extent,extent,extent*2);
-        ctx.restore();
+        drawPaperFlip(ctx,from,to,t,backwards);
         if(t<1)requestAnimationFrame(tick);else resolve();
       }catch(error){reject(error);}
     }
@@ -578,16 +583,7 @@ async function exportHighlight(event,id,audio){
           i+1<pages.length?prepare(pages[i+1]):null
         ]);
         if(!next||cancelled)break;
-        await animate(transition,t=>{
-          const x=Math.round(width*(1-t*t*(3-2*t)));
-          context.drawImage(current,0,0);
-          if(x===width)return;
-          const shade=context.createLinearGradient(x-95,0,x,0);
-          shade.addColorStop(0,'rgba(0,0,0,0)');
-          shade.addColorStop(1,'rgba(0,0,0,.32)');
-          context.fillStyle=shade;context.fillRect(x-95,0,95,height);
-          context.drawImage(next,x,0);
-        });
+        await animate(transition,t=>drawPaperFlip(context,current,next,t));
         current=next;
       }
       if(!cancelled)recorder.stop();
