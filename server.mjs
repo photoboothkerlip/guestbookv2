@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS entries (id INTEGER PRIMARY KEY, event TEXT REFERENCE
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, role TEXT, scope TEXT, expires INTEGER);`);
 
 db.exec('CREATE TABLE IF NOT EXISTS themes (event TEXT PRIMARY KEY REFERENCES events(id), value TEXT NOT NULL)');
+db.exec(`CREATE TABLE IF NOT EXISTS event_music (
+  id TEXT PRIMARY KEY,event TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,bytes BLOB NOT NULL,selected INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX IF NOT EXISTS music_event ON event_music(event);
+  CREATE UNIQUE INDEX IF NOT EXISTS one_soundtrack ON event_music(event) WHERE selected=1;`);
 const get = (sql,...args) => db.prepare(sql).get(...args);
 const all = (sql,...args) => db.prepare(sql).all(...args);
 const run = (sql,...args) => db.prepare(sql).run(...args);
@@ -136,6 +141,56 @@ export async function route(req,res,path) {
     login(res,'album',id);return send({ok:true});
   }
   if(role==='album') requireThat(credentials(req,'album',id),401,'Enter the album PIN.');
+  if(action==='music'){
+    requireThat(role==='crew'||role==='album',404,'Music unavailable.');
+    if(!post){
+      const track=get('SELECT bytes FROM event_music WHERE event=? AND id=? AND (selected=1 OR ?=1)',event.id,photoId||'',role==='crew'?1:0);
+      requireThat(track,404,'Track unavailable. Please refresh the album.');
+      res.writeHead(200,{'Content-Type':'audio/mpeg','Content-Length':track.bytes.length,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+      return res.end(track.bytes);
+    }
+    crew();
+    if(photoId==='upload'){
+      requireThat(req.headers['content-type']==='audio/mpeg',415,'Choose an MP3 file.');
+      let filename;
+      try{filename=decodeURIComponent(req.headers['x-track-name']||'');}catch{throw fail(400,'Invalid filename.');}
+      const name=field(filename,180,'Track name');
+      requireThat(/\.mp3$/i.test(name),400,'Choose an MP3 file.');
+      const chunks=[];let size=0;
+      for await(const chunk of req){
+        size+=chunk.length;
+        requireThat(size<=20*1024*1024,413,'Maximum MP3 size is 20 MB.');
+        chunks.push(chunk);
+      }
+      const bytes=Buffer.concat(chunks);
+      let start=0;
+      if(bytes.toString('ascii',0,3)==='ID3'&&size>=10){
+        start=10+bytes.subarray(6,10).reduce((n,v)=>n*128+(v&127),0);
+      }
+      let valid=false;
+      for(let i=start;i<Math.min(start+4096,size-4);i++){
+        if(bytes[i]===255&&(bytes[i+1]&230)===226&&(bytes[i+1]&24)!==8&&(bytes[i+2]&12)!==12&&(bytes[i+2]>>4)!==15){valid=true;break;}
+      }
+      requireThat(valid,400,'Invalid MP3 audio.');
+      const saved=run('INSERT INTO event_music(id,event,name,bytes) SELECT ?,?,?,? WHERE (SELECT count(*) FROM event_music WHERE event=?)<10',token(),event.id,name,bytes,event.id);
+      requireThat(saved.changes,409,'This event already has 10 tracks.');
+    }else{
+      const data=await body(req);
+      requireThat(data.id===null||typeof data.id==='string',400,'Choose a track.');
+      if(data.id!==null)requireThat(get('SELECT 1 FROM event_music WHERE id=? AND event=?',data.id,event.id),404,'Track unavailable.');
+      if(photoId==='remove')run('DELETE FROM event_music WHERE event=? AND id=?',event.id,data.id);
+      else{
+        requireThat(photoId==='select',404,'Unknown music action.');
+        db.exec('BEGIN');
+        try{
+          run('UPDATE event_music SET selected=0 WHERE event=? AND selected=1',event.id);
+          if(data.id)run('UPDATE event_music SET selected=1 WHERE event=? AND id=?',event.id,data.id);
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error;}
+      }
+    }
+    return send(all('SELECT id,name,selected FROM event_music WHERE event=? ORDER BY rowid',event.id));
+  }
   if(action==='photo' && !post) {
     const photo=get('SELECT * FROM photos WHERE id=? AND event=?',photoId||'',event.id);
     requireThat(photo && (role==='crew' || photo.id===event.cover ||
@@ -231,7 +286,7 @@ export async function route(req,res,path) {
   }
   requireThat(!post && !action,404,'Page not found.');
   if(role==='guest') return send({...eventInfo(event),photos:all('SELECT id FROM photos WHERE event=? AND booth=1 ORDER BY rowid DESC LIMIT 12',event.id)});
-  return send({...eventInfo(event),theme:JSON.parse(get('SELECT value FROM themes WHERE event=?',event.id)?.value||'null'),entries:entries(event.id,role==='crew'),...(role==='crew'?{album:event.album}:{})});
+  return send({...eventInfo(event),soundtrack:get('SELECT id FROM event_music WHERE event=? AND selected=1',event.id)?.id||null,theme:JSON.parse(get('SELECT value FROM themes WHERE event=?',event.id)?.value||'null'),entries:entries(event.id,role==='crew'),...(role==='crew'?{album:event.album,music:all('SELECT id,name,selected FROM event_music WHERE event=? ORDER BY rowid',event.id)}:{})});
 }
 const server = http.createServer(async (req,res)=>{
   res.setHeader('Cache-Control','no-store');

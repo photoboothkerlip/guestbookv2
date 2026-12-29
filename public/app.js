@@ -171,6 +171,60 @@ function uploader(id,cover,refresh){
   };
   return append(wrap,label,input,status);
 }
+function musicEditor(id,event){
+  const root='/crew/'+id+'/music/',box=element('fieldset'),status=element('p'),list=element('div');
+  box.style.cssText='min-width:0;border:1px solid #b9955866;border-radius:12px;padding:14px';
+  status.setAttribute('role','status');
+  const input=element('input');input.type='file';input.accept='.mp3,audio/mpeg';input.multiple=true;
+  const count=element('p'),pick=element('select'),player=element('audio');
+  player.controls=true;player.preload='none';player.style.width='100%';
+  pick.style.maxWidth='100%';
+  let tracks=event.music||[];
+  function refresh(){
+    player.pause();player.removeAttribute('src');player.load();
+    count.textContent=tracks.length+' / 10 saved · 20 MB per MP3';
+    input.disabled=tracks.length>=10;
+    pick.replaceChildren(new Option('No music',''));
+    list.replaceChildren();
+    for(const track of tracks){
+      pick.add(new Option(track.name,track.id,false,!!track.selected));
+      const row=element('div');row.style.cssText='display:flex;align-items:center;gap:8px;overflow-wrap:anywhere;margin:6px 0';
+      const name=element('span',track.name);name.style.flex='1';
+      row.append(name,button('Preview',()=>{
+        player.src='/api'+root+track.id;
+        player.play().catch(()=>status.textContent='Unable to preview this MP3.');
+      }),button('Remove',()=>{
+        if(confirm('Remove '+track.name+' from this event?'))change('remove',track.id);
+      }));
+      list.append(row);
+    }
+  }
+  async function change(action,id){
+    box.disabled=true;
+    try{tracks=await api(root+action,{id});status.textContent=action==='remove'?'Track removed.':'Video music saved.';}
+    catch(error){status.textContent=error.message;}
+    finally{box.disabled=false;refresh();}
+  }
+  pick.onchange=()=>change('select',pick.value||null);
+  input.onchange=async()=>{
+    const files=Array.from(input.files);input.value='';
+    if(files.length+tracks.length>10){status.textContent='Choose up to '+(10-tracks.length)+' more tracks.';return;}
+    box.disabled=true;
+    try{
+      for(const file of files){
+        if(!/\.mp3$/i.test(file.name)||file.size>20*1024*1024)throw new Error('Choose MP3 files up to 20 MB each.');
+        status.textContent='Uploading '+file.name+'…';
+        const res=await fetch('/api'+root+'upload',{method:'POST',headers:{'Content-Type':'audio/mpeg','X-Track-Name':encodeURIComponent(file.name)},body:file});
+        const data=await res.json();if(!res.ok)throw new Error(data.error);
+        tracks=data;
+      }
+      status.textContent='Upload complete. Choose the soundtrack below.';
+    }catch(error){status.textContent=error.message;}
+    finally{box.disabled=false;refresh();}
+  };
+  box.append(element('legend','Video music'),count,append(element('label','Upload MP3 files'),input),append(element('label','Soundtrack for downloads'),pick),element('small','Selection saves automatically. Short tracks repeat until the video ends.'),status,list,player);
+  refresh();return box;
+}
 async function crewEvent(id){
   let event;
   try{event=await api('/crew/'+id);}catch(error){if(error.status===401){await crewHome();return;}throw error;}
@@ -206,7 +260,7 @@ async function crewEvent(id){
       rows.append(append(element('div','','row'),details,actions));
     }
   };
-  left.append(themeEditor(id,event));
+  left.append(musicEditor(id,event),themeEditor(id,event));
   left.append(cover,fieldLink('Guest tablet link','/guest/'+id),fieldLink('Organiser album link','/album/'+event.album),uploader(id,true,refresh),uploader(id,false,refresh));
   right.append(button('Refresh entries',()=>refresh().catch(showError)),rows);
   app.replaceChildren(head,append(element('div','','layout'),left,right));
@@ -241,9 +295,13 @@ async function album(id){
   let exporting=false;
   const video=button('Download guestbook video',async()=>{
     exporting=true;video.disabled=true;notice.className='';
-    try{await exportHighlight(await api(root),id);}
+    let audio;
+    try{
+      if(window.AudioContext){audio=new AudioContext();audio.resume().catch(()=>{});}
+      await exportHighlight(await api(root),id,audio);
+    }
     catch(error){showError(error);}
-    finally{exporting=false;video.disabled=play.disabled;}
+    finally{if(audio)audio.close().catch(()=>{});exporting=false;video.disabled=play.disabled;}
   });
   const hero=element('section','','album-hero');
   const memories=append(element('div','','album-section-heading'),element('h2','Guest memories'),download);
@@ -439,12 +497,13 @@ function openSlideshow(event,id,trigger){
   document.body.append(dialog);dialog.showModal();dialog.focus();render();
 }
 
-async function exportHighlight(event,id){
+async function exportHighlight(event,id,audio){
   const canvas=element('canvas');
   const width=1280,height=906,playbackSpeed=2.5;
   canvas.width=width;canvas.height=height;
   if(!canvas.captureStream || typeof MediaRecorder==='undefined')throw new Error('Video export is unavailable in this browser. Try Edge or Chrome.');
-  const mimeType=['video/mp4','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
+  const formats=event.soundtrack?['video/mp4;codecs=avc1.42E028,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus']:['video/mp4','video/webm;codecs=vp8','video/webm'];
+  const mimeType=formats.find(type=>MediaRecorder.isTypeSupported(type));
   if(!mimeType)throw new Error('This browser has no supported video format.');
   if(!event.cover&&!event.entries.length)throw new Error('Add an event cover or a visible guest entry before exporting a video.');
   notice.textContent='Preparing guestbook pages…';
@@ -469,7 +528,21 @@ async function exportHighlight(event,id){
   const stream=canvas.captureStream(24);
   let recorder;
   try{
-    recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:2000000});
+    let music;
+    if(event.soundtrack){
+      if(!audio||audio.state!=='running')throw new Error('Enable audio playback and click Download again.');
+      notice.textContent='Preparing music…';
+      const res=await fetch('/api/album/'+id+'/music/'+event.soundtrack);
+      if(!res.ok)throw new Error('Selected music unavailable. Refresh the album and retry.');
+      const bytes=await res.arrayBuffer();
+      const destination=audio.createMediaStreamDestination();
+      music=audio.createBufferSource();
+      music.buffer=await audio.decodeAudioData(bytes).catch(()=>{throw new Error('Cannot decode the selected MP3. Choose another track.');});
+      music.loop=true;
+      music.connect(destination);
+      stream.addTrack(destination.stream.getAudioTracks()[0]);
+    }
+    recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:2000000,audioBitsPerSecond:128000});
     const chunks=[];
     const recording=new Promise((resolve,reject)=>{
       recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
@@ -495,6 +568,7 @@ async function exportHighlight(event,id){
     }
     async function render(){
       recorder.start(1000);
+      music?.start();
       for(let i=0;i<pages.length;i++){
         notice.textContent='Recording page '+(i+1)+' of '+pages.length+' — keep this tab visible.';
         const hold=Math.max(4500,(pages[i].message||'').length*42)/playbackSpeed;
